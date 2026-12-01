@@ -125,7 +125,6 @@
 <div id="output"></div>
 
 <script>
-// --- LOGICA INVARIATA COME RICHIESTO ---
 const CU_WEEKNAMES = ["Alba", "Destino", "Giuramento", "Giudizio", "Memoria", "Patto", "Sacrificio", "Vendetta", "Hybris ", "Baluardo", "Eresia", "Honore", "Karma", "Nexus"];
 const MONTHS = ["Lunarede", "Velmarede", "Lunavede", "Terenvado", "Nimeverado", "Orvedado"];
 const ZODA_SYMBOLS = ["-", ")", "[)", "+[)", "(+)", "(]+", "(]", "("];
@@ -135,7 +134,7 @@ const FIXED_HOLIDAYS = {
     61: "Giorno del Rispetto", 74: "Festa delle Fate", 84: "Feste dei mercati",
     120: "Giorno dell’Acqua Chiara", 128: "Notte delle Fanciulle", 168: "Dipartita",
     178: "Festa della Luna", 206: "Mezzestate", 219: "Festa del ritorno",
-    305: "Scudiuniti", 344: "Giorno del Sovrano", 355: "Mezzinverno"
+    305: "Scudiuniti", 342: "Giorno del Sovrano", 355: "Mezzinverno"
 };
 
 function isLeap(y) {
@@ -143,15 +142,40 @@ function isLeap(y) {
     return (gregYear % 4 === 0 && gregYear % 100 !== 0) || (gregYear % 400 === 0);
 }
 
+function getDaysInYear(y) {
+    return isLeap(y) ? 366 : 365;
+}
+
+// Calcola il totale dei giorni trascorsi rispetto all'inizio dell'anno 1164 CU
+// Supporta sia anni >= 1164 sia anni < 1164
+function getDaysOffsetFrom1164(targetYear) {
+    let offset = 0;
+    if (targetYear >= 1164) {
+        for (let y = 1164; y < targetYear; y++) {
+            offset += getDaysInYear(y);
+        }
+    } else {
+        for (let y = targetYear; y < 1164; y++) {
+            offset -= getDaysInYear(y);
+        }
+    }
+    return offset;
+}
+
+// Restituisce l'indice (0..13) del giorno della settimana di un numero di giorno assoluto (1-based)
+function getWeekdayIndex(absDay) {
+    return (((absDay - 1) % 14) + 14) % 14;
+}
+
 function getDynamicHolidays(targetYear, totalDaysOffset) {
     let holidays = {};
     let gregYear = targetYear + 862;
     let foundMezzapioggia = false, foundMitane = false, foundRaccolto = false;
-    let daysInYear = isLeap(targetYear) ? 366 : 365;
+    let daysInYear = getDaysInYear(targetYear);
 
     for (let d = 1; d <= daysInYear; d++) {
         let abs = totalDaysOffset + d;
-        let zodaIdx = Math.floor(((abs - 1) % 56) / 7);
+        let zodaIdx = Math.floor(((((abs - 1) % 56) + 56) % 56) / 7);
         let gDate = new Date(gregYear, 0);
         gDate.setDate(d);
 
@@ -175,31 +199,37 @@ function getDynamicHolidays(targetYear, totalDaysOffset) {
 
 function render() {
     const targetYear = parseInt(document.getElementById('yearInput').value);
+    if (isNaN(targetYear)) return;
+
     const gregYear = targetYear + 862;
     const container = document.getElementById('output');
-    
-    let totalDaysOffset = 0;
-    for (let y = 1164; y < targetYear; y++) {
-        totalDaysOffset += isLeap(y) ? 366 : 365;
-    }
+
+    // Giorni totali prima dell'inizio di targetYear
+    const totalDaysOffset = getDaysOffsetFrom1164(targetYear);
+
+    // Ultimo giorno assoluto dell'anno precedente (0 se targetYear === 1164)
+    const prevYearLastAbs = totalDaysOffset;
+    const prevYearEndWeekdayIdx = getWeekdayIndex(prevYearLastAbs);
+    const startWeekdayIdx = getWeekdayIndex(prevYearLastAbs + 1);
 
     const dynamicHolidays = getDynamicHolidays(targetYear, totalDaysOffset);
 
     container.innerHTML = `
         <h2 class="calendar-header">Anno ${targetYear} CU</h2>
-        <div class="calendar-subheader">(Gregoriano: ${gregYear} | Ciclo Zoda attivo)</div>
+        <div class="calendar-subheader">
+            (Gregoriano: ${gregYear} | Termina in: ${CU_WEEKNAMES[getWeekdayIndex(totalDaysOffset + getDaysInYear(targetYear))].trim()} | Inizia in: ${CU_WEEKNAMES[startWeekdayIdx].trim()} dopo ${CU_WEEKNAMES[prevYearEndWeekdayIdx].trim()} | Ciclo Zoda attivo)
+        </div>
     `;
 
     let currentAbsCounter = totalDaysOffset + 1;
     let dayOfYear = 1;
 
     function renderMonth(mName, daysCount, cssMese) {
-        // Aggiunto il wrapper div per lo scroll
         let html = `<div class="month-section">
                         <div class="month-label">${mName}</div>
                         <div class="grid-wrapper">
                             <div class="grid">`;
-        let offset = (currentAbsCounter - 1) % 14;
+        let offset = getWeekdayIndex(currentAbsCounter);
         for (let i = 0; i < offset; i++) html += `<div class="cell empty"></div>`;
 
         for (let d = 1; d <= daysCount; d++) {
@@ -216,15 +246,15 @@ function render() {
 }
 
 function generateCell(abs, dayOfYear, monthDay, cssClass, gregYear, dynamicHolidays) {
-    const weekDayIdx = (abs - 1) % 14;
-    const zodaPos = (abs - 1) % 56;
+    const weekDayIdx = getWeekdayIndex(abs);
+    const zodaPos = (((abs - 1) % 56) + 56) % 56;
     const zodaSymbol = ZODA_SYMBOLS[Math.floor(zodaPos / 7)];
     const holidayName = FIXED_HOLIDAYS[dayOfYear] || dynamicHolidays[dayOfYear] || "";
     const festClass = holidayName ? "is-fest" : "";
     let gDate = new Date(gregYear, 0);
     gDate.setDate(dayOfYear);
-    const gregDayName = gDate.toLocaleDateString('it-IT', { weekday: 'short' }); // Accorciato per mobile
-    const gregMonthName = gDate.toLocaleDateString('it-IT', { month: 'short' }); // Accorciato per mobile
+    const gregDayName = gDate.toLocaleDateString('it-IT', { weekday: 'short' });
+    const gregMonthName = gDate.toLocaleDateString('it-IT', { month: 'short' });
 
     return `
         <div class="cell ${cssClass} ${festClass}">
